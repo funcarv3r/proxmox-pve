@@ -1,0 +1,219 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Proxmox VE verbinden",
+        "description": "API-Token unter Rechenzentrum → Berechtigungen → API-Token anlegen. Token-ID im Format benutzer@realm!tokenname, z. B. homeassistant@pve!ha.",
+        "data": {
+          "host": "Host / IP",
+          "port": "Port",
+          "token_id": "Token-ID",
+          "token_secret": "Token-Secret",
+          "verify_ssl": "SSL-Zertifikat prüfen"
+        }
+      },
+      "node": {
+        "title": "Node auswählen",
+        "data": {
+          "node": "Node"
+        }
+      },
+      "ssh": {
+        "title": "Updates installieren (optional)",
+        "description": "Die Proxmox-API kann Updates anzeigen, aber nicht installieren. Für den Knopf „Updates installieren“ braucht die Integration deshalb zusätzlich einen SSH-Schlüssel. Ohne SSH funktioniert alles andere trotzdem.",
+        "data": {
+          "ssh_enabled": "Updates per SSH installieren",
+          "ssh_username": "SSH-Benutzer",
+          "key_file": "Privater SSH-Schlüssel (Pfad)",
+          "known_hosts": "known_hosts-Datei (optional)"
+        }
+      },
+      "reauth_confirm": {
+        "title": "API-Token erneuern",
+        "data": {
+          "token_id": "Token-ID",
+          "token_secret": "Token-Secret"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Host nicht erreichbar",
+      "invalid_auth": "API-Token ungültig",
+      "missing_permissions": "Token fehlen Rechte (mindestens Sys.Audit)",
+      "no_nodes": "Keine Nodes gefunden",
+      "unknown": "Unbekannter Fehler",
+      "ssh_cannot_connect": "SSH-Verbindung fehlgeschlagen",
+      "ssh_invalid_auth": "SSH-Anmeldung abgelehnt",
+      "ssh_key_file": "Schlüssel- oder known_hosts-Datei nicht lesbar",
+      "ssh_not_pve": "SSH klappt, aber apt-get/systemd-run fehlt oder sudo verlangt ein Passwort"
+    },
+    "abort": {
+      "already_configured": "Dieser Node ist bereits eingerichtet",
+      "reauth_successful": "Token aktualisiert"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Proxmox PVE",
+        "menu_options": {
+          "backup": "Backup einrichten",
+          "ssh": "Update-Installation (SSH)",
+          "general": "Allgemein"
+        }
+      },
+      "backup": {
+        "title": "Backup einrichten",
+        "description": "Legt in Proxmox einen Backup-Job „homeassistant“ an oder ändert ihn. Gäste leer lassen = alle VMs und Container sichern. Aufbewahrung: 0 = Regel nicht verwenden; sind alle 0, werden alle Backups behalten.{error}",
+        "data": {
+          "enabled": "Backup aktiv",
+          "storage": "Speicher",
+          "weekdays": "Wochentage",
+          "time": "Uhrzeit",
+          "guests": "VMs / Container (leer = alle)",
+          "mode": "Modus",
+          "keep_last": "Letzte n Backups behalten",
+          "keep_daily": "Tage (je 1 Backup pro Tag)",
+          "keep_weekly": "Wochen (je 1 Backup pro Woche)",
+          "keep_monthly": "Monate (je 1 Backup pro Monat)",
+          "keep_yearly": "Jahre (je 1 Backup pro Jahr)"
+        }
+      },
+      "ssh": {
+        "title": "Update-Installation (SSH)",
+        "description": "Die Proxmox-API kann Updates anzeigen, aber nicht installieren. Für den Knopf „Updates installieren“ braucht die Integration deshalb zusätzlich einen SSH-Schlüssel. Ohne SSH funktioniert alles andere trotzdem.",
+        "data": {
+          "ssh_enabled": "Updates per SSH installieren",
+          "ssh_username": "SSH-Benutzer",
+          "key_file": "Privater SSH-Schlüssel (Pfad)",
+          "known_hosts": "known_hosts-Datei (optional)"
+        }
+      },
+      "general": {
+        "title": "Allgemein",
+        "data": {
+          "scan_interval": "Abfrageintervall"
+        }
+      }
+    },
+    "error": {
+      "api_error": "Proxmox hat abgelehnt",
+      "no_weekday": "Mindestens einen Wochentag wählen",
+      "ssh_cannot_connect": "SSH-Verbindung fehlgeschlagen",
+      "ssh_invalid_auth": "SSH-Anmeldung abgelehnt",
+      "ssh_key_file": "Schlüssel- oder known_hosts-Datei nicht lesbar",
+      "ssh_not_pve": "SSH klappt, aber apt-get/systemd-run fehlt oder sudo verlangt ein Passwort"
+    },
+    "abort": {
+      "not_loaded": "Integration ist gerade nicht geladen",
+      "no_backup_storage": "Kein Speicher mit Inhaltstyp „VZDump backup file“ gefunden"
+    }
+  },
+  "selector": {
+    "weekday": {
+      "options": {
+        "mon": "Montag",
+        "tue": "Dienstag",
+        "wed": "Mittwoch",
+        "thu": "Donnerstag",
+        "fri": "Freitag",
+        "sat": "Samstag",
+        "sun": "Sonntag"
+      }
+    },
+    "backup_mode": {
+      "options": {
+        "snapshot": "Snapshot (ohne Unterbrechung)",
+        "suspend": "Pausieren",
+        "stop": "Stoppen (VM kurz aus)"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "updates_available": {
+        "name": "Verfügbare Updates"
+      },
+      "kernel_updates": {
+        "name": "Kernel-Updates"
+      },
+      "running_kernel": {
+        "name": "Laufender Kernel"
+      },
+      "last_upgrade": {
+        "name": "Letzter Update-Lauf",
+        "state": {
+          "success": "Erfolgreich",
+          "failed": "Fehlgeschlagen",
+          "unknown": "Unbekannt"
+        }
+      },
+      "backup_schedule": {
+        "name": "Backup-Zeitplan"
+      },
+      "backup_next_run": {
+        "name": "Nächstes Backup"
+      },
+      "backup_last_run": {
+        "name": "Letztes Backup"
+      },
+      "backup_last_result": {
+        "name": "Letztes Backup Ergebnis",
+        "state": {
+          "success": "Erfolgreich",
+          "warning": "Mit Warnungen",
+          "failed": "Fehlgeschlagen",
+          "running": "Läuft"
+        }
+      },
+      "backup_count": {
+        "name": "Backups auf Speicher"
+      },
+      "backup_jobs": {
+        "name": "Backup-Jobs"
+      },
+      "storage_used": {
+        "name": "Belegt"
+      },
+      "storage_free": {
+        "name": "Frei"
+      },
+      "storage_total": {
+        "name": "Gesamt"
+      },
+      "storage_usage": {
+        "name": "Belegung"
+      }
+    },
+    "binary_sensor": {
+      "reboot_required": {
+        "name": "Neustart erforderlich"
+      },
+      "backup_running": {
+        "name": "Backup läuft"
+      },
+      "upgrade_running": {
+        "name": "Update läuft"
+      }
+    },
+    "button": {
+      "install_updates": {
+        "name": "Updates installieren"
+      },
+      "reboot": {
+        "name": "Host neu starten"
+      },
+      "refresh_updates": {
+        "name": "Paketlisten aktualisieren"
+      },
+      "backup_now": {
+        "name": "Backup jetzt starten"
+      }
+    },
+    "switch": {
+      "backup_enabled": {
+        "name": "Backup aktiv"
+      }
+    }
+  }
+}

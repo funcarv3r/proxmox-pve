@@ -1,0 +1,219 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Proxmox VE",
+        "description": "Create the token under Datacenter → Permissions → API Tokens. Token ID format user@realm!tokenname, e.g. homeassistant@pve!ha.",
+        "data": {
+          "host": "Host / IP",
+          "port": "Port",
+          "token_id": "Token-ID",
+          "token_secret": "Token secret",
+          "verify_ssl": "Verify SSL certificate"
+        }
+      },
+      "node": {
+        "title": "Select node",
+        "data": {
+          "node": "Node"
+        }
+      },
+      "ssh": {
+        "title": "Install updates (optional)",
+        "description": "The Proxmox API can list updates but cannot install them. The 'Install updates' button therefore needs an SSH key. Everything else works without SSH.",
+        "data": {
+          "ssh_enabled": "Install updates via SSH",
+          "ssh_username": "SSH user",
+          "key_file": "Private SSH key (path)",
+          "known_hosts": "known_hosts file (optional)"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Renew API token",
+        "data": {
+          "token_id": "Token-ID",
+          "token_secret": "Token secret"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect",
+      "invalid_auth": "Invalid API token",
+      "missing_permissions": "Token lacks permissions (at least Sys.Audit)",
+      "no_nodes": "No nodes found",
+      "unknown": "Unknown error",
+      "ssh_cannot_connect": "SSH connection failed",
+      "ssh_invalid_auth": "SSH authentication failed",
+      "ssh_key_file": "Key or known_hosts file not readable",
+      "ssh_not_pve": "SSH works, but apt-get/systemd-run missing or sudo needs a password"
+    },
+    "abort": {
+      "already_configured": "This node is already configured",
+      "reauth_successful": "Token updated"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Proxmox PVE",
+        "menu_options": {
+          "backup": "Configure backup",
+          "ssh": "Update installation (SSH)",
+          "general": "General"
+        }
+      },
+      "backup": {
+        "title": "Configure backup",
+        "description": "Creates or changes the backup job 'homeassistant' in Proxmox. Leave guests empty to back up all VMs and containers. Retention: 0 = rule not used; all 0 keeps every backup.{error}",
+        "data": {
+          "enabled": "Backup enabled",
+          "storage": "Storage",
+          "weekdays": "Weekdays",
+          "time": "Time",
+          "guests": "VMs / containers (empty = all)",
+          "mode": "Mode",
+          "keep_last": "Keep last n backups",
+          "keep_daily": "Daily backups to keep",
+          "keep_weekly": "Weekly backups to keep",
+          "keep_monthly": "Monthly backups to keep",
+          "keep_yearly": "Yearly backups to keep"
+        }
+      },
+      "ssh": {
+        "title": "Update installation (SSH)",
+        "description": "The Proxmox API can list updates but cannot install them. The 'Install updates' button therefore needs an SSH key. Everything else works without SSH.",
+        "data": {
+          "ssh_enabled": "Install updates via SSH",
+          "ssh_username": "SSH user",
+          "key_file": "Private SSH key (path)",
+          "known_hosts": "known_hosts file (optional)"
+        }
+      },
+      "general": {
+        "title": "General",
+        "data": {
+          "scan_interval": "Polling interval"
+        }
+      }
+    },
+    "error": {
+      "api_error": "Proxmox rejected the request",
+      "no_weekday": "Select at least one weekday",
+      "ssh_cannot_connect": "SSH connection failed",
+      "ssh_invalid_auth": "SSH authentication failed",
+      "ssh_key_file": "Key or known_hosts file not readable",
+      "ssh_not_pve": "SSH works, but apt-get/systemd-run missing or sudo needs a password"
+    },
+    "abort": {
+      "not_loaded": "Integration is not loaded",
+      "no_backup_storage": "No storage with content type 'VZDump backup file' found"
+    }
+  },
+  "selector": {
+    "weekday": {
+      "options": {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday"
+      }
+    },
+    "backup_mode": {
+      "options": {
+        "snapshot": "Snapshot (no downtime)",
+        "suspend": "Suspend",
+        "stop": "Stop (VM briefly off)"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "updates_available": {
+        "name": "Available updates"
+      },
+      "kernel_updates": {
+        "name": "Kernel updates"
+      },
+      "running_kernel": {
+        "name": "Running kernel"
+      },
+      "last_upgrade": {
+        "name": "Last upgrade run",
+        "state": {
+          "success": "Successful",
+          "failed": "Failed",
+          "unknown": "Unknown"
+        }
+      },
+      "backup_schedule": {
+        "name": "Backup schedule"
+      },
+      "backup_next_run": {
+        "name": "Next backup"
+      },
+      "backup_last_run": {
+        "name": "Last backup"
+      },
+      "backup_last_result": {
+        "name": "Last backup result",
+        "state": {
+          "success": "Successful",
+          "warning": "With warnings",
+          "failed": "Failed",
+          "running": "Running"
+        }
+      },
+      "backup_count": {
+        "name": "Backups on storage"
+      },
+      "backup_jobs": {
+        "name": "Backup jobs"
+      },
+      "storage_used": {
+        "name": "Used"
+      },
+      "storage_free": {
+        "name": "Free"
+      },
+      "storage_total": {
+        "name": "Total"
+      },
+      "storage_usage": {
+        "name": "Usage"
+      }
+    },
+    "binary_sensor": {
+      "reboot_required": {
+        "name": "Reboot required"
+      },
+      "backup_running": {
+        "name": "Backup running"
+      },
+      "upgrade_running": {
+        "name": "Upgrade running"
+      }
+    },
+    "button": {
+      "install_updates": {
+        "name": "Install updates"
+      },
+      "reboot": {
+        "name": "Reboot host"
+      },
+      "refresh_updates": {
+        "name": "Refresh package lists"
+      },
+      "backup_now": {
+        "name": "Start backup now"
+      }
+    },
+    "switch": {
+      "backup_enabled": {
+        "name": "Backup enabled"
+      }
+    }
+  }
+}
