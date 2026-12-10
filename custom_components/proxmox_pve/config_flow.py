@@ -15,8 +15,9 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     OptionsFlow,
 )
-from homeassistant.const import CONF_HOST, CONF_PORT, CONF_VERIFY_SSL
+from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_VERIFY_SSL
 from homeassistant.core import callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     BooleanSelector,
     NumberSelector,
@@ -33,7 +34,14 @@ from homeassistant.helpers.selector import (
 )
 
 from . import create_api
-from .api import ProxmoxAuthError, ProxmoxConnectionError, ProxmoxError, ProxmoxPermissionError
+from .api import (
+    ProxmoxApi,
+    ProxmoxAuthError,
+    ProxmoxConnectionError,
+    ProxmoxError,
+    ProxmoxPermissionError,
+    ProxmoxTfaRequired,
+)
 from .backup import BackupSchedule
 from .const import (
     BACKUP_MODES,
@@ -52,6 +60,12 @@ from .const import (
     DOMAIN,
     RETENTION_KEYS,
     WEEKDAYS,
+)
+from .provision import (
+    ProvisionError,
+    SshSetupError,
+    async_create_api_token,
+    async_setup_ssh_key,
 )
 from .ssh import PveAuthError, PveKeyError, PveSshClient, PveSshError
 
@@ -99,6 +113,31 @@ async def _validate_ssh(hass, data: dict[str, Any]) -> dict[str, str]:
     return {}
 
 
+async def _apply_ssh_input(
+    hass, data: dict[str, Any], user_input: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, str], str]:
+    """SSH-Eingaben übernehmen. Mit root-Passwort wird der Schlüssel automatisch eingerichtet.
+
+    Gibt (neue Daten, Fehler, Fehlertext) zurück. Das Passwort landet nie in den Daten.
+    """
+    user_input = dict(user_input)
+    password = user_input.pop(CONF_PASSWORD, None)
+    data = {**data, **user_input}
+    if not data.get(CONF_SSH_ENABLED):
+        return data, {}, ""
+    if password:
+        try:
+            data.update(
+                await async_setup_ssh_key(
+                    hass, data[CONF_HOST], password, data.get(CONF_SSH_USERNAME) or "root"
+                )
+            )
+        except SshSetupError as err:
+            return data, {"base": "ssh_setup_failed"}, f"\n\n**Fehler:** {err}"
+    errors = await _validate_ssh(hass, data)
+    return data, errors, ""
+
+
 def _ssh_schema(defaults: Mapping[str, Any]) -> vol.Schema:
     return vol.Schema(
         {
@@ -109,6 +148,7 @@ def _ssh_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                 CONF_SSH_USERNAME,
                 default=defaults.get(CONF_SSH_USERNAME, DEFAULT_SSH_USERNAME),
             ): str,
+            vol.Optional(CONF_PASSWORD): PASSWORD,
             vol.Optional(
                 CONF_KEY_FILE, default=defaults.get(CONF_KEY_FILE, DEFAULT_KEY_FILE)
             ): str,
@@ -120,15 +160,129 @@ def _ssh_schema(defaults: Mapping[str, Any]) -> vol.Schema:
 
 
 class ProxmoxConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Einrichtung: Host + API-Token, optional SSH für Update-Installation."""
+    """Einrichtung: automatisch mit root-Passwort oder manuell mit API-Token."""
 
     VERSION = 1
 
     def __init__(self) -> None:
         self._data: dict[str, Any] = {}
         self._nodes: list[str] = []
+        # nur für die automatische Einrichtung, wird nie gespeichert
+        self._auto = False
+        self._password: str | None = None
+        self._login_api: ProxmoxApi | None = None
+        self._token: tuple[str, str] | None = None
 
     async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="user", menu_options=["auto", "token"])
+
+    # ------------------------------------------------- automatisch (root-Passwort)
+
+    def _auto_form(
+        self, defaults: Mapping[str, Any], errors: dict[str, str], error_text: str = ""
+    ) -> ConfigFlowResult:
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_HOST, default=defaults.get(CONF_HOST, "")): str,
+                vol.Required(
+                    CONF_PORT, default=defaults.get(CONF_PORT, DEFAULT_PORT)
+                ): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
+                vol.Required(CONF_PASSWORD): PASSWORD,
+                vol.Required(
+                    CONF_SSH_ENABLED, default=defaults.get(CONF_SSH_ENABLED, True)
+                ): BooleanSelector(),
+                vol.Required(
+                    CONF_VERIFY_SSL, default=defaults.get(CONF_VERIFY_SSL, False)
+                ): BooleanSelector(),
+            }
+        )
+        return self.async_show_form(
+            step_id="auto",
+            data_schema=schema,
+            errors=errors,
+            description_placeholders={"error": error_text},
+        )
+
+    async def async_step_auto(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is None:
+            return self._auto_form({}, {})
+
+        errors: dict[str, str] = {}
+        data = {
+            CONF_HOST: user_input[CONF_HOST].strip(),
+            CONF_PORT: int(user_input[CONF_PORT]),
+            CONF_VERIFY_SSL: user_input[CONF_VERIFY_SSL],
+            CONF_SSH_ENABLED: user_input[CONF_SSH_ENABLED],
+        }
+        session = async_get_clientsession(self.hass, verify_ssl=data[CONF_VERIFY_SSL])
+        try:
+            api = await ProxmoxApi.login(
+                session, data[CONF_HOST], data[CONF_PORT], "root@pam", user_input[CONF_PASSWORD]
+            )
+            nodes = sorted(str(n["node"]) for n in await api.nodes())
+        except ProxmoxTfaRequired:
+            errors["base"] = "tfa_required"
+        except ProxmoxAuthError:
+            errors["base"] = "invalid_password"
+        except ProxmoxConnectionError:
+            errors["base"] = "cannot_connect"
+        except ProxmoxError:
+            _LOGGER.exception("Anmeldung an Proxmox fehlgeschlagen")
+            errors["base"] = "unknown"
+        else:
+            if not nodes:
+                errors["base"] = "no_nodes"
+        if errors:
+            return self._auto_form(user_input, errors)
+
+        self._auto = True
+        self._data = data
+        self._nodes = nodes
+        self._password = user_input[CONF_PASSWORD]
+        self._login_api = api
+        if len(nodes) == 1:
+            return await self._async_select_node(nodes[0])
+        return await self.async_step_node()
+
+    async def _async_finish_auto(self) -> ConfigFlowResult:
+        assert self._login_api is not None and self._password is not None
+        defaults = {**self._data}
+        try:
+            if self._token is None:
+                self._token = await async_create_api_token(self._login_api)
+            data = {
+                **self._data,
+                CONF_TOKEN_ID: self._token[0],
+                CONF_TOKEN_SECRET: self._token[1],
+            }
+            if data[CONF_SSH_ENABLED]:
+                ssh = await async_setup_ssh_key(self.hass, data[CONF_HOST], self._password)
+                data.update(ssh)
+                data[CONF_SSH_USERNAME] = "root"
+        except SshSetupError as err:
+            return self._auto_form(
+                defaults, {"base": "ssh_setup_failed"}, f"\n\n**Fehler:** {err}"
+            )
+        except ProvisionError as err:
+            return self._auto_form(
+                defaults, {"base": "provision_failed"}, f"\n\n**Fehler:** {err}"
+            )
+
+        # Token prüfen, bevor wir speichern
+        _, errors = await _validate_api(self.hass, data)
+        if errors:
+            return self._auto_form(defaults, errors)
+
+        self._password = None
+        return self.async_create_entry(title=f"Proxmox {data[CONF_NODE]}", data=data)
+
+    # ------------------------------------------------------ manuell (API-Token)
+
+    async def async_step_token(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -136,6 +290,7 @@ class ProxmoxConfigFlow(ConfigFlow, domain=DOMAIN):
             data = {**user_input, CONF_PORT: int(user_input[CONF_PORT])}
             nodes, errors = await _validate_api(self.hass, data)
             if not errors:
+                self._auto = False
                 self._data = data
                 self._nodes = nodes
                 if len(nodes) == 1:
@@ -158,7 +313,7 @@ class ProxmoxConfigFlow(ConfigFlow, domain=DOMAIN):
                 ): BooleanSelector(),
             }
         )
-        return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+        return self.async_show_form(step_id="token", data_schema=schema, errors=errors)
 
     async def async_step_node(
         self, user_input: dict[str, Any] | None = None
@@ -176,22 +331,28 @@ class ProxmoxConfigFlow(ConfigFlow, domain=DOMAIN):
         self._data[CONF_NODE] = node
         await self.async_set_unique_id(f"{self._data[CONF_HOST]}_{node}")
         self._abort_if_unique_id_configured()
+        if self._auto:
+            return await self._async_finish_auto()
         return await self.async_step_ssh()
 
     async def async_step_ssh(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
+        placeholders = {"error": ""}
         if user_input is not None:
-            if user_input.get(CONF_SSH_ENABLED):
-                errors = await _validate_ssh(self.hass, {**self._data, **user_input})
+            data, errors, placeholders["error"] = await _apply_ssh_input(
+                self.hass, {**self._data}, user_input
+            )
             if not errors:
                 return self.async_create_entry(
-                    title=f"Proxmox {self._data[CONF_NODE]}",
-                    data={**self._data, **user_input},
+                    title=f"Proxmox {self._data[CONF_NODE]}", data=data
                 )
         return self.async_show_form(
-            step_id="ssh", data_schema=_ssh_schema(user_input or {}), errors=errors
+            step_id="ssh",
+            data_schema=_ssh_schema(user_input or {}),
+            errors=errors,
+            description_placeholders=placeholders,
         )
 
     # ---------------------------------------------------------------- Reauth
@@ -387,10 +548,11 @@ class ProxmoxOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
+        placeholders = {"error": ""}
         if user_input is not None:
-            new_data = {**self.config_entry.data, **user_input}
-            if user_input.get(CONF_SSH_ENABLED):
-                errors = await _validate_ssh(self.hass, new_data)
+            new_data, errors, placeholders["error"] = await _apply_ssh_input(
+                self.hass, dict(self.config_entry.data), user_input
+            )
             if not errors:
                 self.hass.config_entries.async_update_entry(self.config_entry, data=new_data)
                 return self.async_create_entry(data=dict(self.config_entry.options))
@@ -398,6 +560,7 @@ class ProxmoxOptionsFlow(OptionsFlow):
             step_id="ssh",
             data_schema=_ssh_schema(user_input or self.config_entry.data),
             errors=errors,
+            description_placeholders=placeholders,
         )
 
     # -------------------------------------------------------------- Allgemein

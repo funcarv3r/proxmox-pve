@@ -3,6 +3,25 @@
     "step": {
       "user": {
         "title": "Connect Proxmox VE",
+        "description": "How should the connection be set up?",
+        "menu_options": {
+          "auto": "Automatically with root password (recommended)",
+          "token": "Manually with an existing API token"
+        }
+      },
+      "auto": {
+        "title": "Automatic setup",
+        "description": "Using the root password, the integration creates a user homeassistant@pve with a matching role and an API token on the host and (if selected) installs an SSH key for installing updates. The password is only used for this and is not stored.{error}",
+        "data": {
+          "host": "Host / IP",
+          "port": "Port",
+          "password": "root password",
+          "ssh_enabled": "Set up update installation (SSH key)",
+          "verify_ssl": "Verify SSL certificate"
+        }
+      },
+      "token": {
+        "title": "Connect with API token",
         "description": "Create the token under Datacenter → Permissions → API Tokens. Token ID format user@realm!tokenname, e.g. homeassistant@pve!ha.",
         "data": {
           "host": "Host / IP",
@@ -20,12 +39,13 @@
       },
       "ssh": {
         "title": "Install updates (optional)",
-        "description": "The Proxmox API can list updates but cannot install them. The 'Install updates' button therefore needs an SSH key. Everything else works without SSH.",
+        "description": "The Proxmox API can list updates but cannot install them. The 'Install updates' button therefore needs an SSH key. Everything else works without SSH.\n\nEasiest: enter the root password and the key is generated and installed automatically. The password is not stored.{error}",
         "data": {
           "ssh_enabled": "Install updates via SSH",
           "ssh_username": "SSH user",
           "key_file": "Private SSH key (path)",
-          "known_hosts": "known_hosts file (optional)"
+          "known_hosts": "known_hosts file (optional)",
+          "password": "root password (one-time, sets up the key automatically)"
         }
       },
       "reauth_confirm": {
@@ -42,6 +62,10 @@
       "missing_permissions": "Token lacks permissions (at least Sys.Audit)",
       "no_nodes": "No nodes found",
       "unknown": "Unknown error",
+      "invalid_password": "Login as root@pam failed (wrong password?)",
+      "tfa_required": "Two-factor login is enabled for root – please use the manual setup with an API token",
+      "provision_failed": "Could not create user/token",
+      "ssh_setup_failed": "SSH key could not be installed – untick update installation and set it up later, or fix the error",
       "ssh_cannot_connect": "SSH connection failed",
       "ssh_invalid_auth": "SSH authentication failed",
       "ssh_key_file": "Key or known_hosts file not readable",
@@ -81,12 +105,13 @@
       },
       "ssh": {
         "title": "Update installation (SSH)",
-        "description": "The Proxmox API can list updates but cannot install them. The 'Install updates' button therefore needs an SSH key. Everything else works without SSH.",
+        "description": "The Proxmox API can list updates but cannot install them. The 'Install updates' button therefore needs an SSH key. Everything else works without SSH.\n\nEasiest: enter the root password and the key is generated and installed automatically. The password is not stored.{error}",
         "data": {
           "ssh_enabled": "Install updates via SSH",
           "ssh_username": "SSH user",
           "key_file": "Private SSH key (path)",
-          "known_hosts": "known_hosts file (optional)"
+          "known_hosts": "known_hosts file (optional)",
+          "password": "root password (one-time, sets up the key automatically)"
         }
       },
       "general": {
@@ -99,6 +124,7 @@
     "error": {
       "api_error": "Proxmox rejected the request",
       "no_weekday": "Select at least one weekday",
+      "ssh_setup_failed": "SSH key could not be installed – untick update installation and set it up later, or fix the error",
       "ssh_cannot_connect": "SSH connection failed",
       "ssh_invalid_auth": "SSH authentication failed",
       "ssh_key_file": "Key or known_hosts file not readable",

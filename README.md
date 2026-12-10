@@ -33,11 +33,31 @@ gestartet, wenn du den jeweiligen Knopf drückst.
 1. HACS → oben rechts ⋮ → *Benutzerdefinierte Repositories*
 2. URL dieses Repositories eintragen, Typ *Integration*, hinzufügen.
 3. „Proxmox PVE“ suchen, herunterladen, Home Assistant neu starten.
-4. *Einstellungen → Geräte & Dienste → Integration hinzufügen → Proxmox PVE*
 
-## API-Token in Proxmox anlegen
+## Einrichtung
 
-Am einfachsten in der Shell des PVE-Hosts (*Node → Shell*):
+*Einstellungen → Geräte & Dienste → Integration hinzufügen → Proxmox PVE*. Danach
+wählst du zwischen zwei Wegen.
+
+### Automatisch mit root-Passwort (empfohlen)
+
+Du gibst nur IP und root-Passwort ein. Die Integration legt dann selbst an:
+
+- die Rolle `HomeAssistant` mit genau den nötigen Rechten (siehe Tabelle)
+- den Benutzer `homeassistant@pve` und einen API-Token für ihn
+- optional einen SSH-Schlüssel für die Update-Installation: Er wird erzeugt, unter
+  `/config/.ssh/proxmox_pve_<IP>` gespeichert und auf dem Host in
+  `/root/.ssh/authorized_keys` eingetragen.
+
+Das root-Passwort wird nur dafür verwendet und **nicht gespeichert**. Danach arbeitet
+die Integration ausschließlich mit Token und Schlüssel.
+
+Ist für root die Zwei-Faktor-Anmeldung aktiv, geht dieser Weg nicht. Dann den manuellen
+Weg nutzen.
+
+### Manuell mit vorhandenem API-Token
+
+Token in der Shell des PVE-Hosts anlegen (*Node → Shell*):
 
 ```bash
 pveum role add HomeAssistant -privs "Sys.Audit Sys.Modify Sys.PowerMgmt Datastore.Audit Datastore.Allocate Datastore.AllocateSpace VM.Audit VM.Backup"
@@ -46,15 +66,12 @@ pveum acl modify / -user homeassistant@pve -role HomeAssistant
 pveum user token add homeassistant@pve ha --privsep 0
 ```
 
-Der letzte Befehl gibt das Secret **einmalig** aus, gleich kopieren.
+Der letzte Befehl gibt das Secret **einmalig** aus. In Home Assistant trägst du dann
+Token-ID `homeassistant@pve!ha` und das Secret ein. Im nächsten Schritt kannst du für
+die Update-Installation das root-Passwort eingeben. Dann wird der SSH-Schlüssel auch
+hier automatisch eingerichtet.
 
-In Home Assistant eintragen:
-- Host: IP des PVE-Hosts, Port `8006`
-- Token-ID: `homeassistant@pve!ha`
-- Token-Secret: das ausgegebene Secret
-- SSL-Zertifikat prüfen: aus, solange PVE das selbstsignierte Zertifikat nutzt
-
-Wozu die Rechte gebraucht werden:
+### Rechte der Rolle
 
 | Recht | wofür |
 |---|---|
@@ -66,23 +83,16 @@ Wozu die Rechte gebraucht werden:
 | Datastore.AllocateSpace | Backups auf den Speicher schreiben |
 | VM.Audit, VM.Backup | VMs/Container auflisten und sichern |
 
-## Updates installieren (optional, per SSH)
+### SSL-Zertifikat
 
-Die Proxmox-API kann Updates anzeigen, aber nicht installieren. Für den Knopf
-„Updates installieren“ braucht die Integration deshalb zusätzlich SSH-Zugriff. Ohne
-SSH funktioniert alles andere trotzdem, der Knopf fehlt dann nur.
+„SSL-Zertifikat prüfen“ bleibt aus, solange PVE sein selbstsigniertes Zertifikat nutzt.
 
-Im Terminal-Add-on von Home Assistant:
+## Updates installieren (SSH)
 
-```bash
-mkdir -p /config/.ssh
-ssh-keygen -t ed25519 -f /config/.ssh/id_ed25519 -N "" -C "homeassistant-proxmox"
-ssh-copy-id -i /config/.ssh/id_ed25519.pub root@<PVE-IP>
-ssh-keyscan -t ed25519 <PVE-IP> > /config/.ssh/known_hosts
-```
-
-Dann bei der Einrichtung (oder später unter *Konfigurieren → Update-Installation*)
-„Updates per SSH installieren“ einschalten.
+Die Proxmox-API kann Updates anzeigen, aber nicht installieren. Der Knopf
+„Updates installieren“ braucht daher einen SSH-Schlüssel. Bei der automatischen
+Einrichtung wird er gleich mit angelegt. Nachträglich geht das unter
+*Konfigurieren → Update-Installation (SSH)*: Haken setzen, root-Passwort eintragen, fertig.
 
 Das Update läuft auf dem Host als eigene systemd-Unit `ha-pve-upgrade`
 (`apt-get update` + `apt-get dist-upgrade`, vorhandene Konfigurationsdateien

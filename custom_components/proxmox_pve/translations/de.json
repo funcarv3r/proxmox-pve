@@ -3,6 +3,25 @@
     "step": {
       "user": {
         "title": "Proxmox VE verbinden",
+        "description": "Wie soll die Verbindung eingerichtet werden?",
+        "menu_options": {
+          "auto": "Automatisch mit root-Passwort (empfohlen)",
+          "token": "Manuell mit vorhandenem API-Token"
+        }
+      },
+      "auto": {
+        "title": "Automatische Einrichtung",
+        "description": "Mit dem root-Passwort legt die Integration auf dem Host einen Benutzer homeassistant@pve mit passender Rolle und einen API-Token an und hinterlegt (falls gewählt) einen SSH-Schlüssel für die Update-Installation. Das Passwort wird nur dafür verwendet und nicht gespeichert.{error}",
+        "data": {
+          "host": "Host / IP",
+          "port": "Port",
+          "password": "root-Passwort",
+          "ssh_enabled": "Update-Installation einrichten (SSH-Schlüssel)",
+          "verify_ssl": "SSL-Zertifikat prüfen"
+        }
+      },
+      "token": {
+        "title": "Mit API-Token verbinden",
         "description": "API-Token unter Rechenzentrum → Berechtigungen → API-Token anlegen. Token-ID im Format benutzer@realm!tokenname, z. B. homeassistant@pve!ha.",
         "data": {
           "host": "Host / IP",
@@ -20,12 +39,13 @@
       },
       "ssh": {
         "title": "Updates installieren (optional)",
-        "description": "Die Proxmox-API kann Updates anzeigen, aber nicht installieren. Für den Knopf „Updates installieren“ braucht die Integration deshalb zusätzlich einen SSH-Schlüssel. Ohne SSH funktioniert alles andere trotzdem.",
+        "description": "Die Proxmox-API kann Updates anzeigen, aber nicht installieren. Für den Knopf „Updates installieren“ braucht die Integration deshalb zusätzlich einen SSH-Schlüssel. Ohne SSH funktioniert alles andere trotzdem.\n\nAm einfachsten: root-Passwort eintragen, dann wird der Schlüssel automatisch erzeugt und auf dem Host hinterlegt. Das Passwort wird nicht gespeichert.{error}",
         "data": {
           "ssh_enabled": "Updates per SSH installieren",
           "ssh_username": "SSH-Benutzer",
           "key_file": "Privater SSH-Schlüssel (Pfad)",
-          "known_hosts": "known_hosts-Datei (optional)"
+          "known_hosts": "known_hosts-Datei (optional)",
+          "password": "root-Passwort (einmalig, richtet den Schlüssel automatisch ein)"
         }
       },
       "reauth_confirm": {
@@ -42,6 +62,10 @@
       "missing_permissions": "Token fehlen Rechte (mindestens Sys.Audit)",
       "no_nodes": "Keine Nodes gefunden",
       "unknown": "Unbekannter Fehler",
+      "invalid_password": "Anmeldung als root@pam fehlgeschlagen (Passwort falsch?)",
+      "tfa_required": "Für root ist Zwei-Faktor-Anmeldung aktiv – bitte die manuelle Einrichtung mit API-Token nutzen",
+      "provision_failed": "Benutzer/Token konnte nicht angelegt werden",
+      "ssh_setup_failed": "SSH-Schlüssel konnte nicht eingerichtet werden – Häkchen für die Update-Installation entfernen und später einrichten oder Fehler beheben",
       "ssh_cannot_connect": "SSH-Verbindung fehlgeschlagen",
       "ssh_invalid_auth": "SSH-Anmeldung abgelehnt",
       "ssh_key_file": "Schlüssel- oder known_hosts-Datei nicht lesbar",
@@ -81,12 +105,13 @@
       },
       "ssh": {
         "title": "Update-Installation (SSH)",
-        "description": "Die Proxmox-API kann Updates anzeigen, aber nicht installieren. Für den Knopf „Updates installieren“ braucht die Integration deshalb zusätzlich einen SSH-Schlüssel. Ohne SSH funktioniert alles andere trotzdem.",
+        "description": "Die Proxmox-API kann Updates anzeigen, aber nicht installieren. Für den Knopf „Updates installieren“ braucht die Integration deshalb zusätzlich einen SSH-Schlüssel. Ohne SSH funktioniert alles andere trotzdem.\n\nAm einfachsten: root-Passwort eintragen, dann wird der Schlüssel automatisch erzeugt und auf dem Host hinterlegt. Das Passwort wird nicht gespeichert.{error}",
         "data": {
           "ssh_enabled": "Updates per SSH installieren",
           "ssh_username": "SSH-Benutzer",
           "key_file": "Privater SSH-Schlüssel (Pfad)",
-          "known_hosts": "known_hosts-Datei (optional)"
+          "known_hosts": "known_hosts-Datei (optional)",
+          "password": "root-Passwort (einmalig, richtet den Schlüssel automatisch ein)"
         }
       },
       "general": {
@@ -99,6 +124,7 @@
     "error": {
       "api_error": "Proxmox hat abgelehnt",
       "no_weekday": "Mindestens einen Wochentag wählen",
+      "ssh_setup_failed": "SSH-Schlüssel konnte nicht eingerichtet werden – Häkchen für die Update-Installation entfernen und später einrichten oder Fehler beheben",
       "ssh_cannot_connect": "SSH-Verbindung fehlgeschlagen",
       "ssh_invalid_auth": "SSH-Anmeldung abgelehnt",
       "ssh_key_file": "Schlüssel- oder known_hosts-Datei nicht lesbar",
