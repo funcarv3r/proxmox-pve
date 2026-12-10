@@ -1,4 +1,7 @@
-# Proxmox PVE für Home Assistant
+# PVE Manager für Home Assistant
+
+Eine Home-Assistant-Integration für Proxmox VE. Kein offizielles Produkt von Proxmox.
+Proxmox® ist eine eingetragene Marke der Proxmox Server Solutions GmbH.
 
 Zeigt Updates, Speicher und Backups eines Proxmox-VE-Hosts in Home Assistant an
 und lässt dich Backups direkt aus Home Assistant einrichten.
@@ -23,7 +26,7 @@ gestartet, wenn du den jeweiligen Knopf drückst.
 | `3. Storage <name>` | Belegt, Frei, Gesamt, Belegung in %, SMART-Status, Temperatur, Verschleiß |
 | `4. Disk <modell>` | Datenträger, die keinem Storage zugeordnet sind (z. B. USB-Platte), mit SMART |
 
-Der Eintrag selbst heißt `Proxmox PVE: <node>`. Die Nummern sorgen dafür, dass Home
+Der Eintrag selbst heißt `PVE Manager: <node>`. Die Nummern sorgen dafür, dass Home
 Assistant die Geräte in dieser Reihenfolge anzeigt.
 
 Neue VMs, Container, Storages und Datenträger erscheinen automatisch.
@@ -52,11 +55,11 @@ gibt es bei VMs nur die Disk-Größe.
 
 1. HACS → oben rechts ⋮ → *Benutzerdefinierte Repositories*
 2. URL dieses Repositories eintragen, Typ *Integration*, hinzufügen.
-3. „Proxmox PVE“ suchen, herunterladen, Home Assistant neu starten.
+3. „PVE Manager“ suchen, herunterladen, Home Assistant neu starten.
 
 ## Einrichtung
 
-*Einstellungen → Geräte & Dienste → Integration hinzufügen → Proxmox PVE*. Danach
+*Einstellungen → Geräte & Dienste → Integration hinzufügen → PVE Manager*. Danach
 wählst du zwischen zwei Wegen.
 
 ### Automatisch mit root-Passwort (empfohlen)

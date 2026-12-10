@@ -54,7 +54,7 @@ async def async_create_api_token(api: ProxmoxApi) -> tuple[str, str]:
 
         try:
             await api.post(
-                "/access/users", userid=USER_ID, comment="Home Assistant (Proxmox PVE)"
+                "/access/users", userid=USER_ID, comment="Home Assistant (PVE Manager)"
             )
         except ProxmoxError as err:
             if not _exists(err):
@@ -67,7 +67,7 @@ async def async_create_api_token(api: ProxmoxApi) -> tuple[str, str]:
         result = await api.post(
             f"/access/users/{USER_ID}/token/{token_name}",
             privsep=0,
-            comment="Home Assistant (Proxmox PVE)",
+            comment="Home Assistant (PVE Manager)",
         )
     except ProxmoxError as err:
         raise ProvisionError(str(err)) from err

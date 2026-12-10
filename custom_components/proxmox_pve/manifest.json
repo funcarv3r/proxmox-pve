@@ -1,6 +1,6 @@
 {
   "domain": "proxmox_pve",
-  "name": "Proxmox PVE",
+  "name": "PVE Manager",
   "codeowners": [],
   "config_flow": true,
   "documentation": "https://github.com/funcarv3r/proxmox-pve",
@@ -8,5 +8,5 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/funcarv3r/proxmox-pve/issues",
   "requirements": ["asyncssh>=2.14.0"],
-  "version": "0.0.2"
+  "version": "0.0.3"
 }

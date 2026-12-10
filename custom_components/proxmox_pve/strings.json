@@ -79,7 +79,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Proxmox PVE",
+        "title": "PVE Manager",
         "menu_options": {
           "backup": "Edit backup jobs",
           "ssh": "Update installation (SSH)",

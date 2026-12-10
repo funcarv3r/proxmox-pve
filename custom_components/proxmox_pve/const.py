@@ -1,4 +1,4 @@
-"""Konstanten für die Proxmox PVE Integration."""
+"""Konstanten für die Integration PVE Manager."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ DISK_SCAN_INTERVAL = timedelta(minutes=30)  # SMART seltener abfragen
 
 # Backup-Job, den Home Assistant verwaltet
 BACKUP_JOB_ID = "homeassistant"
+# Kommentar unverändert lassen: daran werden bestehende Jobs wiedererkannt
 BACKUP_JOB_COMMENT = "Verwaltet von Home Assistant (Proxmox PVE)"
 
 WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]

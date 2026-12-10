@@ -1,4 +1,4 @@
-"""Proxmox PVE – Updates, Speicher und Backups eines Proxmox-VE-Hosts."""
+"""PVE Manager – Updates, Speicher und Backups eines Proxmox-VE-Hosts."""
 
 from __future__ import annotations
 
@@ -31,10 +31,10 @@ def create_api(hass: HomeAssistant, data: dict) -> ProxmoxApi:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ProxmoxConfigEntry) -> bool:
-    # Ältere Titel auf „Proxmox PVE: <node>“ umstellen (selbst vergebene bleiben)
+    # Ältere Titel auf „PVE Manager: <node>“ umstellen (selbst vergebene bleiben)
     node = entry.data[CONF_NODE]
-    if entry.title in (f"Proxmox {node}", f"PVE: {node}"):
-        hass.config_entries.async_update_entry(entry, title=f"Proxmox PVE: {node}")
+    if entry.title in (f"Proxmox {node}", f"PVE: {node}", f"Proxmox PVE: {node}"):
+        hass.config_entries.async_update_entry(entry, title=f"PVE Manager: {node}")
 
     api = create_api(hass, dict(entry.data))
     ssh = (

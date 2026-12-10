@@ -1,5 +1,5 @@
 {
-  "name": "Proxmox PVE",
+  "name": "PVE Manager",
   "render_readme": true,
   "homeassistant": "2025.2.0"
 }
