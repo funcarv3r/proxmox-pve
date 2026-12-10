@@ -1,10 +1,10 @@
-"""Sensoren: Updates, Kernel, Backup, Speicher."""
+"""Sensoren: Updates, Kernel, Backup, Storages, VMs/CTs, Datenträger."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -13,7 +13,13 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfInformation
+from homeassistant.const import (
+    PERCENTAGE,
+    EntityCategory,
+    UnitOfInformation,
+    UnitOfTemperature,
+    UnitOfTime,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
@@ -21,7 +27,14 @@ from homeassistant.util import dt as dt_util
 from .backup import WEEKDAY_SHORT_DE, describe_retention
 from .const import UPGRADE_LOG
 from .coordinator import ProxmoxConfigEntry, ProxmoxCoordinator, ProxmoxData
-from .entity import ProxmoxEntity, ProxmoxStorageEntity
+from .coordinator import GuestInfo
+from .disks import NETWORK_STORAGE_TYPES, DiskInfo
+from .entity import (
+    ProxmoxDiskEntity,
+    ProxmoxEntity,
+    ProxmoxGuestEntity,
+    ProxmoxStorageEntity,
+)
 
 MAX_LISTED = 100
 
@@ -47,23 +60,51 @@ async def async_setup_entry(
         entities.append(LastUpgradeSensor(coordinator, "last_upgrade"))
     async_add_entities(entities)
 
-    # Speicher: je Speicher ein Gerät mit drei Sensoren, neue Speicher kommen automatisch dazu
-    known: set[str] = set()
+    # Geräte für Storages, VMs/CTs und freie Datenträger; neue kommen automatisch dazu
+    known_storages: set[str] = set()
+    known_guests: set[int] = set()
+    known_disks: set[str] = set()
 
     @callback
-    def _add_storages() -> None:
-        new = [s for s in coordinator.data.storages if s not in known]
-        if not new:
-            return
-        known.update(new)
-        async_add_entities(
-            StorageSensor(coordinator, name, desc)
-            for name in new
-            for desc in STORAGE_SENSORS
-        )
+    def _add_dynamic() -> None:
+        data = coordinator.data
+        new: list[SensorEntity] = []
 
-    _add_storages()
-    entry.async_on_unload(coordinator.async_add_listener(_add_storages))
+        for name, info in data.storages.items():
+            if name in known_storages:
+                continue
+            known_storages.add(name)
+            new.extend(StorageSensor(coordinator, name, d) for d in STORAGE_SENSORS)
+            if info.type in NETWORK_STORAGE_TYPES:
+                new.append(StorageSensor(coordinator, name, STORAGE_SMART_STATUS))
+            else:
+                new.extend(
+                    StorageSensor(coordinator, name, d)
+                    for d in (STORAGE_SMART_STATUS, *STORAGE_SMART_SENSORS)
+                )
+
+        for vmid, guest in data.guest_info.items():
+            if vmid in known_guests:
+                continue
+            known_guests.add(vmid)
+            new.extend(
+                GuestSensor(coordinator, vmid, d)
+                for d in GUEST_SENSORS
+                if guest.is_container or not d.container_only
+            )
+
+        for disk in data.unassigned_disks:
+            ident = disk.serial or disk.devpath
+            if ident in known_disks:
+                continue
+            known_disks.add(ident)
+            new.extend(DiskSensor(coordinator, disk.devpath, d) for d in DISK_SENSORS)
+
+        if new:
+            async_add_entities(new)
+
+    _add_dynamic()
+    entry.async_on_unload(coordinator.async_add_listener(_add_dynamic))
 
 
 # --------------------------------------------------------------------------- #
@@ -309,37 +350,24 @@ def _storage_attr(attr: str) -> Callable[[ProxmoxData, str], Any]:
     return _fn
 
 
+def _size(key: str, attr: str, diagnostic: bool = False) -> StorageSensorDescription:
+    return StorageSensorDescription(
+        key=key,
+        translation_key=key,
+        device_class=SensorDeviceClass.DATA_SIZE,
+        state_class=None if diagnostic else SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfInformation.BYTES,
+        suggested_unit_of_measurement=UnitOfInformation.GIBIBYTES,
+        suggested_display_precision=1,
+        entity_category=EntityCategory.DIAGNOSTIC if diagnostic else None,
+        value_fn=_storage_attr(attr),
+    )
+
+
 STORAGE_SENSORS: tuple[StorageSensorDescription, ...] = (
-    StorageSensorDescription(
-        key="storage_used",
-        translation_key="storage_used",
-        device_class=SensorDeviceClass.DATA_SIZE,
-        state_class=SensorStateClass.MEASUREMENT,
-        native_unit_of_measurement=UnitOfInformation.BYTES,
-        suggested_unit_of_measurement=UnitOfInformation.GIBIBYTES,
-        suggested_display_precision=1,
-        value_fn=_storage_attr("used"),
-    ),
-    StorageSensorDescription(
-        key="storage_free",
-        translation_key="storage_free",
-        device_class=SensorDeviceClass.DATA_SIZE,
-        state_class=SensorStateClass.MEASUREMENT,
-        native_unit_of_measurement=UnitOfInformation.BYTES,
-        suggested_unit_of_measurement=UnitOfInformation.GIBIBYTES,
-        suggested_display_precision=1,
-        value_fn=_storage_attr("avail"),
-    ),
-    StorageSensorDescription(
-        key="storage_total",
-        translation_key="storage_total",
-        device_class=SensorDeviceClass.DATA_SIZE,
-        native_unit_of_measurement=UnitOfInformation.BYTES,
-        suggested_unit_of_measurement=UnitOfInformation.GIBIBYTES,
-        suggested_display_precision=1,
-        entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=_storage_attr("total"),
-    ),
+    _size("storage_used", "used"),
+    _size("storage_free", "avail"),
+    _size("storage_total", "total", diagnostic=True),
     StorageSensorDescription(
         key="storage_usage",
         translation_key="storage_usage",
@@ -348,6 +376,65 @@ STORAGE_SENSORS: tuple[StorageSensorDescription, ...] = (
         native_unit_of_measurement=PERCENTAGE,
         suggested_display_precision=1,
         value_fn=_storage_attr("usage_percent"),
+    ),
+)
+
+SMART_OPTIONS = ["ok", "failed", "unknown", "network", "not_assigned"]
+
+
+def _combined_smart(disks: list[DiskInfo]) -> str:
+    states = {d.smart_state for d in disks}
+    if "failed" in states:
+        return "failed"
+    if states == {"ok"}:
+        return "ok"
+    return "unknown"
+
+
+def _storage_smart(data: ProxmoxData, name: str) -> str | None:
+    info = data.storages.get(name)
+    if info is None:
+        return None
+    if info.type in NETWORK_STORAGE_TYPES:
+        return "network"
+    disks = data.disks_of_storage(name)
+    return _combined_smart(disks) if disks else "not_assigned"
+
+
+def _storage_max(attr: str) -> Callable[[ProxmoxData, str], Any]:
+    def _fn(data: ProxmoxData, name: str) -> Any:
+        values = [getattr(d, attr) for d in data.disks_of_storage(name)]
+        values = [v for v in values if v is not None]
+        return max(values) if values else None
+
+    return _fn
+
+
+STORAGE_SMART_STATUS = StorageSensorDescription(
+    key="storage_smart",
+    translation_key="smart_status",
+    icon="mdi:harddisk-plus",
+    device_class=SensorDeviceClass.ENUM,
+    options=SMART_OPTIONS,
+    value_fn=_storage_smart,
+)
+
+STORAGE_SMART_SENSORS: tuple[StorageSensorDescription, ...] = (
+    StorageSensorDescription(
+        key="storage_temperature",
+        translation_key="disk_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        value_fn=_storage_max("temperature"),
+    ),
+    StorageSensorDescription(
+        key="storage_wearout",
+        translation_key="disk_wearout",
+        icon="mdi:timer-sand",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=PERCENTAGE,
+        value_fn=_storage_max("wearout"),
     ),
 )
 
@@ -363,6 +450,7 @@ class StorageSensor(ProxmoxStorageEntity, SensorEntity):
     ) -> None:
         super().__init__(coordinator, storage, description.key)
         self.entity_description = description
+        self._attr_translation_key = description.translation_key
 
     @property
     def native_value(self) -> Any:
@@ -370,13 +458,212 @@ class StorageSensor(ProxmoxStorageEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        if self.entity_description.key != "storage_usage" or self.info is None:
-            return None
         info = self.info
-        return {
-            "typ": info.type,
-            "inhalte": info.content,
-            "aktiv": info.active,
-            "freigegeben_im_cluster": info.shared,
-            "fuer_backups_nutzbar": info.supports_backup,
-        }
+        if info is None:
+            return None
+        key = self.entity_description.key
+        if key == "storage_usage":
+            return {
+                "typ": info.type,
+                "inhalte": info.content,
+                "aktiv": info.active,
+                "freigegeben_im_cluster": info.shared,
+                "fuer_backups_nutzbar": info.supports_backup,
+            }
+        if key == "storage_smart":
+            return {
+                "datentraeger": [
+                    d.as_dict() for d in self.coordinator.data.disks_of_storage(self.storage_name)
+                ]
+            }
+        return None
+
+
+# --------------------------------------------------------------------------- #
+# VMs / Container
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True, kw_only=True)
+class GuestSensorDescription(SensorEntityDescription):
+    value_fn: Callable[[GuestInfo], Any]
+    container_only: bool = False
+
+
+def _started(guest: GuestInfo) -> datetime | None:
+    if not guest.running or not guest.uptime:
+        return None
+    started = dt_util.utcnow() - timedelta(seconds=int(guest.uptime))
+    return started.replace(second=0, microsecond=0)
+
+
+def _guest_bytes(
+    key: str, fn: Callable[[GuestInfo], Any], diagnostic: bool = False, container_only: bool = False
+) -> GuestSensorDescription:
+    return GuestSensorDescription(
+        key=key,
+        translation_key=key,
+        device_class=SensorDeviceClass.DATA_SIZE,
+        state_class=None if diagnostic else SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfInformation.BYTES,
+        suggested_unit_of_measurement=UnitOfInformation.GIBIBYTES,
+        suggested_display_precision=1,
+        entity_category=EntityCategory.DIAGNOSTIC if diagnostic else None,
+        value_fn=fn,
+        container_only=container_only,
+    )
+
+
+GUEST_STATES = ["running", "stopped", "paused", "unknown"]
+
+GUEST_SENSORS: tuple[GuestSensorDescription, ...] = (
+    GuestSensorDescription(
+        key="guest_status",
+        translation_key="guest_status",
+        icon="mdi:server",
+        device_class=SensorDeviceClass.ENUM,
+        options=GUEST_STATES,
+        value_fn=lambda g: g.status if g.status in GUEST_STATES else "unknown",
+    ),
+    GuestSensorDescription(
+        key="guest_cpu",
+        translation_key="guest_cpu",
+        icon="mdi:cpu-64-bit",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=1,
+        value_fn=lambda g: g.cpu_percent,
+    ),
+    GuestSensorDescription(
+        key="guest_cpus",
+        translation_key="guest_cpus",
+        icon="mdi:cpu-64-bit",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda g: g.maxcpu,
+    ),
+    _guest_bytes("guest_mem_used", lambda g: g.mem if g.running else 0),
+    _guest_bytes("guest_mem_total", lambda g: g.maxmem, diagnostic=True),
+    GuestSensorDescription(
+        key="guest_mem_usage",
+        translation_key="guest_mem_usage",
+        icon="mdi:memory",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=1,
+        value_fn=lambda g: g.mem_percent if g.running else 0,
+    ),
+    _guest_bytes("guest_disk_size", lambda g: g.maxdisk),
+    _guest_bytes("guest_disk_used", lambda g: g.disk_used, container_only=True),
+    GuestSensorDescription(
+        key="guest_disk_usage",
+        translation_key="guest_disk_usage",
+        icon="mdi:harddisk",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=1,
+        value_fn=lambda g: g.disk_percent,
+        container_only=True,
+    ),
+    GuestSensorDescription(
+        key="guest_started",
+        translation_key="guest_started",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=_started,
+    ),
+)
+
+
+class GuestSensor(ProxmoxGuestEntity, SensorEntity):
+    entity_description: GuestSensorDescription
+
+    def __init__(
+        self, coordinator: ProxmoxCoordinator, vmid: int, description: GuestSensorDescription
+    ) -> None:
+        super().__init__(coordinator, vmid, description.key)
+        self.entity_description = description
+        self._attr_translation_key = description.translation_key
+
+    @property
+    def native_value(self) -> Any:
+        guest = self.guest
+        return self.entity_description.value_fn(guest) if guest else None
+
+
+# --------------------------------------------------------------------------- #
+# Datenträger ohne Storage-Zuordnung (z.B. USB-Platte)
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True, kw_only=True)
+class DiskSensorDescription(SensorEntityDescription):
+    value_fn: Callable[[DiskInfo], Any]
+
+
+DISK_SENSORS: tuple[DiskSensorDescription, ...] = (
+    DiskSensorDescription(
+        key="disk_smart",
+        translation_key="smart_status",
+        icon="mdi:harddisk-plus",
+        device_class=SensorDeviceClass.ENUM,
+        options=SMART_OPTIONS,
+        value_fn=lambda d: d.smart_state,
+    ),
+    DiskSensorDescription(
+        key="disk_temperature",
+        translation_key="disk_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        value_fn=lambda d: d.temperature,
+    ),
+    DiskSensorDescription(
+        key="disk_wearout",
+        translation_key="disk_wearout",
+        icon="mdi:timer-sand",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=PERCENTAGE,
+        value_fn=lambda d: d.wearout,
+    ),
+    DiskSensorDescription(
+        key="disk_size",
+        translation_key="disk_size",
+        device_class=SensorDeviceClass.DATA_SIZE,
+        native_unit_of_measurement=UnitOfInformation.BYTES,
+        suggested_unit_of_measurement=UnitOfInformation.GIBIBYTES,
+        suggested_display_precision=0,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda d: d.size,
+    ),
+    DiskSensorDescription(
+        key="disk_power_on",
+        translation_key="disk_power_on",
+        device_class=SensorDeviceClass.DURATION,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda d: d.power_on_hours,
+    ),
+)
+
+
+class DiskSensor(ProxmoxDiskEntity, SensorEntity):
+    entity_description: DiskSensorDescription
+
+    def __init__(
+        self, coordinator: ProxmoxCoordinator, devpath: str, description: DiskSensorDescription
+    ) -> None:
+        super().__init__(coordinator, devpath, description.key)
+        self.entity_description = description
+        self._attr_translation_key = description.translation_key
+
+    @property
+    def native_value(self) -> Any:
+        disk = self.disk
+        return self.entity_description.value_fn(disk) if disk else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if self.entity_description.key != "disk_smart" or self.disk is None:
+            return None
+        return self.disk.as_dict()

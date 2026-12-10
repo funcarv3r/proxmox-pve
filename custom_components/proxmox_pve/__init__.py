@@ -31,6 +31,10 @@ def create_api(hass: HomeAssistant, data: dict) -> ProxmoxApi:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ProxmoxConfigEntry) -> bool:
+    # Alte Einträge hießen „Proxmox <node>“, jetzt „PVE: <node>“
+    if entry.title == f"Proxmox {entry.data[CONF_NODE]}":
+        hass.config_entries.async_update_entry(entry, title=f"PVE: {entry.data[CONF_NODE]}")
+
     api = create_api(hass, dict(entry.data))
     ssh = (
         PveSshClient.from_data(hass, entry.data)

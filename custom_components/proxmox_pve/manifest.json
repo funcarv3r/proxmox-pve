@@ -8,5 +8,5 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/funcarv3r/proxmox-pve/issues",
   "requirements": ["asyncssh>=2.14.0"],
-  "version": "0.0.1"
+  "version": "0.0.2"
 }

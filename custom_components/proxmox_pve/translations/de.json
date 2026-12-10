@@ -209,6 +209,64 @@
       },
       "storage_usage": {
         "name": "Belegung"
+      },
+      "smart_status": {
+        "name": "SMART-Status",
+        "state": {
+          "ok": "OK",
+          "failed": "Fehler",
+          "unknown": "Unbekannt",
+          "network": "Netzwerkspeicher (kein SMART)",
+          "not_assigned": "Kein Datenträger zugeordnet"
+        }
+      },
+      "disk_temperature": {
+        "name": "Temperatur"
+      },
+      "disk_wearout": {
+        "name": "Verschleiß"
+      },
+      "disk_size": {
+        "name": "Größe"
+      },
+      "disk_power_on": {
+        "name": "Betriebsstunden"
+      },
+      "guest_status": {
+        "name": "Status",
+        "state": {
+          "running": "Läuft",
+          "stopped": "Gestoppt",
+          "paused": "Pausiert",
+          "unknown": "Unbekannt"
+        }
+      },
+      "guest_cpu": {
+        "name": "CPU-Auslastung"
+      },
+      "guest_cpus": {
+        "name": "CPU-Kerne"
+      },
+      "guest_mem_used": {
+        "name": "RAM belegt"
+      },
+      "guest_mem_total": {
+        "name": "RAM gesamt"
+      },
+      "guest_mem_usage": {
+        "name": "RAM-Auslastung"
+      },
+      "guest_disk_size": {
+        "name": "Disk-Größe"
+      },
+      "guest_disk_used": {
+        "name": "Disk belegt"
+      },
+      "guest_disk_usage": {
+        "name": "Disk-Belegung"
+      },
+      "guest_started": {
+        "name": "Gestartet"
       }
     },
     "binary_sensor": {

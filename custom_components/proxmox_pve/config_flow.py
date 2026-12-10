@@ -278,7 +278,7 @@ class ProxmoxConfigFlow(ConfigFlow, domain=DOMAIN):
             return self._auto_form(defaults, errors)
 
         self._password = None
-        return self.async_create_entry(title=f"Proxmox {data[CONF_NODE]}", data=data)
+        return self.async_create_entry(title=f"PVE: {data[CONF_NODE]}", data=data)
 
     # ------------------------------------------------------ manuell (API-Token)
 
@@ -346,7 +346,7 @@ class ProxmoxConfigFlow(ConfigFlow, domain=DOMAIN):
             )
             if not errors:
                 return self.async_create_entry(
-                    title=f"Proxmox {self._data[CONF_NODE]}", data=data
+                    title=f"PVE: {self._data[CONF_NODE]}", data=data
                 )
         return self.async_show_form(
             step_id="ssh",

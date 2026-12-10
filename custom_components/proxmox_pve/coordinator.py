@@ -23,11 +23,13 @@ from .api import (
     ProxmoxPermissionError,
 )
 from .backup import BackupJob, BackupSchedule, format_retention
+from .disks import DiskInfo, apply_smart, map_storages, parse_disk_list
 from .const import (
     BACKUP_JOB_COMMENT,
     BACKUP_JOB_ID,
     CONF_SCAN_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
+    DISK_SCAN_INTERVAL,
     DOMAIN,
     FAST_SCAN_INTERVAL,
     INSTALLED_KERNEL_RE,
@@ -113,6 +115,61 @@ class TaskInfo:
 
 
 @dataclass(slots=True)
+class GuestInfo:
+    vmid: int
+    name: str
+    type: str  # qemu | lxc
+    status: str
+    cpu: float | None
+    maxcpu: int | None
+    mem: int | None
+    maxmem: int | None
+    disk: int | None
+    maxdisk: int | None
+    uptime: int | None
+
+    @property
+    def is_container(self) -> bool:
+        return self.type == "lxc"
+
+    @property
+    def label(self) -> str:
+        return f"{'CT' if self.is_container else 'VM'}: {self.name}"
+
+    @property
+    def running(self) -> bool:
+        return self.status == "running"
+
+    @property
+    def cpu_percent(self) -> float | None:
+        if not self.running:
+            return 0.0
+        if self.cpu is None:
+            return None
+        return round(float(self.cpu) * 100, 1)
+
+    @property
+    def mem_percent(self) -> float | None:
+        if not self.maxmem or self.mem is None:
+            return None
+        return round(self.mem / self.maxmem * 100, 1)
+
+    @property
+    def disk_used(self) -> int | None:
+        # VMs melden ohne Gastagent keine Belegung (immer 0)
+        if not self.is_container or self.disk is None:
+            return None
+        return self.disk
+
+    @property
+    def disk_percent(self) -> float | None:
+        used = self.disk_used
+        if used is None or not self.maxdisk:
+            return None
+        return round(used / self.maxdisk * 100, 1)
+
+
+@dataclass(slots=True)
 class ProxmoxData:
     node: str = ""
     pve_version: str = ""
@@ -121,6 +178,9 @@ class ProxmoxData:
     updates: list[PackageUpdate] = field(default_factory=list)
     storages: dict[str, StorageInfo] = field(default_factory=dict)
     guests: dict[int, str] = field(default_factory=dict)
+    guest_info: dict[int, GuestInfo] = field(default_factory=dict)
+    disks: dict[str, DiskInfo] = field(default_factory=dict)
+    storage_disks: dict[str, list[str]] = field(default_factory=dict)
     backup_jobs: list[BackupJob] = field(default_factory=list)
     managed_job: BackupJob | None = None
     last_backup: TaskInfo | None = None
@@ -149,6 +209,14 @@ class ProxmoxData:
     @property
     def backup_running(self) -> bool:
         return bool(self.last_backup and self.last_backup.running)
+
+    def disks_of_storage(self, name: str) -> list[DiskInfo]:
+        return [self.disks[d] for d in self.storage_disks.get(name, []) if d in self.disks]
+
+    @property
+    def unassigned_disks(self) -> list[DiskInfo]:
+        assigned = {d for devs in self.storage_disks.values() for d in devs}
+        return [d for dev, d in self.disks.items() if dev not in assigned]
 
     @property
     def backup_storages(self) -> list[StorageInfo]:
@@ -198,6 +266,8 @@ class ProxmoxCoordinator(DataUpdateCoordinator[ProxmoxData]):
         self.node = node
         self.ssh = ssh
         self._warned: set[str] = set()
+        self._disk_cache: tuple[dict[str, DiskInfo], dict[str, list[str]]] | None = None
+        self._disk_fetched: datetime | None = None
 
     @property
     def ssh_enabled(self) -> bool:
@@ -292,8 +362,28 @@ class ProxmoxCoordinator(DataUpdateCoordinator[ProxmoxData]):
             data.storages[info.name] = info
 
         for res in guests or []:
-            if res.get("vmid") is not None:
-                data.guests[int(res["vmid"])] = str(res.get("name") or res["vmid"])
+            if res.get("vmid") is None:
+                continue
+            vmid = int(res["vmid"])
+            name = str(res.get("name") or vmid)
+            data.guests[vmid] = name
+            if res.get("node") != self.node or _bool(res.get("template", 0)):
+                continue
+            data.guest_info[vmid] = GuestInfo(
+                vmid=vmid,
+                name=name,
+                type=str(res.get("type") or "qemu"),
+                status=str(res.get("status") or "unknown"),
+                cpu=res.get("cpu"),
+                maxcpu=res.get("maxcpu"),
+                mem=res.get("mem"),
+                maxmem=res.get("maxmem"),
+                disk=res.get("disk"),
+                maxdisk=res.get("maxdisk"),
+                uptime=res.get("uptime"),
+            )
+
+        await self._async_update_disks(data)
 
         data.backup_jobs = [BackupJob.from_api(j) for j in jobs or []]
         data.managed_job = next(
@@ -333,6 +423,51 @@ class ProxmoxCoordinator(DataUpdateCoordinator[ProxmoxData]):
             timedelta(seconds=FAST_SCAN_INTERVAL) if busy else self._normal_interval
         )
         return data
+
+    async def _async_update_disks(self, data: ProxmoxData) -> None:
+        """Datenträger + SMART, nur alle DISK_SCAN_INTERVAL (smartctl weckt Platten)."""
+        now = dt_util.utcnow()
+        if (
+            self._disk_cache is not None
+            and self._disk_fetched is not None
+            and now - self._disk_fetched < DISK_SCAN_INTERVAL
+        ):
+            data.disks, data.storage_disks = self._disk_cache
+            return
+
+        n = f"/nodes/{self.node}/disks"
+        disk_list, cfg_list, lvm, zfs_list, directories = await asyncio.gather(
+            self._optional("disks/list", self.api.get(f"{n}/list"), []),
+            self._optional("storage config", self.api.get("/storage"), []),
+            self._optional("disks/lvm", self.api.get(f"{n}/lvm"), {}),
+            self._optional("disks/zfs", self.api.get(f"{n}/zfs"), []),
+            self._optional("disks/directory", self.api.get(f"{n}/directory"), []),
+        )
+        disks = parse_disk_list(disk_list or [])
+
+        async def _smart(dev: str) -> None:
+            smart = await self._optional(
+                "disks/smart", self.api.get(f"{n}/smart", disk=dev), None
+            )
+            apply_smart(disks[dev], smart)
+
+        pools = [str(p.get("name")) for p in zfs_list or [] if p.get("name")]
+        zfs_details = await asyncio.gather(
+            *(self._optional("disks/zfs", self.api.get(f"{n}/zfs/{p}"), {}) for p in pools),
+            *(_smart(dev) for dev in disks),
+        )
+        zfs = dict(zip(pools, zfs_details[: len(pools)]))
+
+        storage_cfg = {
+            str(c.get("storage")): c
+            for c in cfg_list or []
+            if str(c.get("storage")) in data.storages
+        }
+        mapping = map_storages(storage_cfg, disks, lvm, zfs, directories or [])
+
+        self._disk_cache = (disks, mapping)
+        self._disk_fetched = now
+        data.disks, data.storage_disks = disks, mapping
 
     async def _async_update_ssh(self, data: ProxmoxData) -> None:
         try:

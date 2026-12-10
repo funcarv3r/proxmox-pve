@@ -209,6 +209,64 @@
       },
       "storage_usage": {
         "name": "Usage"
+      },
+      "smart_status": {
+        "name": "SMART status",
+        "state": {
+          "ok": "OK",
+          "failed": "Failed",
+          "unknown": "Unknown",
+          "network": "Network storage (no SMART)",
+          "not_assigned": "No disk assigned"
+        }
+      },
+      "disk_temperature": {
+        "name": "Temperature"
+      },
+      "disk_wearout": {
+        "name": "Wearout"
+      },
+      "disk_size": {
+        "name": "Size"
+      },
+      "disk_power_on": {
+        "name": "Power-on hours"
+      },
+      "guest_status": {
+        "name": "Status",
+        "state": {
+          "running": "Running",
+          "stopped": "Stopped",
+          "paused": "Paused",
+          "unknown": "Unknown"
+        }
+      },
+      "guest_cpu": {
+        "name": "CPU usage"
+      },
+      "guest_cpus": {
+        "name": "CPU cores"
+      },
+      "guest_mem_used": {
+        "name": "RAM used"
+      },
+      "guest_mem_total": {
+        "name": "RAM total"
+      },
+      "guest_mem_usage": {
+        "name": "RAM usage"
+      },
+      "guest_disk_size": {
+        "name": "Disk size"
+      },
+      "guest_disk_used": {
+        "name": "Disk used"
+      },
+      "guest_disk_usage": {
+        "name": "Disk usage"
+      },
+      "guest_started": {
+        "name": "Started"
       }
     },
     "binary_sensor": {

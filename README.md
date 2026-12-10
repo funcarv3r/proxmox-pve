@@ -14,9 +14,25 @@ gestartet, wenn du den jeweiligen Knopf drückst.
 - „Neustart erforderlich“, sobald ein neuerer Kernel installiert ist als gerade läuft
 - Knöpfe: Paketlisten aktualisieren, Host neu starten, Updates installieren (letzterer nur mit SSH, siehe unten)
 
-**Speicher**
-- je Speicher (local, local-lvm, NAS, …) ein eigenes Gerät mit Belegt, Frei, Gesamt und Belegung in %
-- neu angelegte Speicher erscheinen automatisch
+**Geräte in Home Assistant**
+
+| Gerät | Inhalt |
+|---|---|
+| `Node: <name>` | Updates, Kernel, Neustart, Backups |
+| `VM: <name>` / `CT: <name>` | Status, CPU-Auslastung, RAM, Disk-Größe (bei CTs auch Belegung), Startzeit |
+| `Storage: <name>` | Belegt, Frei, Gesamt, Belegung in %, SMART-Status, Temperatur, Verschleiß |
+| `Disk: <modell>` | Datenträger, die keinem Storage zugeordnet sind (z. B. USB-Platte), mit SMART |
+
+Neue VMs, Container, Storages und Datenträger erscheinen automatisch.
+
+SMART-Werte: Die Integration ordnet jedem Storage seine physischen Datenträger zu
+(LVM, LVM-Thin, ZFS, Verzeichnis). Die Datenträgerliste steht im Attribut des
+Sensors „SMART-Status“. Bei Netzwerkspeichern (NFS, SMB/CIFS, PBS …) gibt es kein
+SMART, weil die Platten im NAS stecken. SMART wird nur alle 30 Minuten abgefragt,
+damit schlafende Festplatten nicht ständig geweckt werden.
+
+Bei VMs meldet Proxmox die belegte Disk-Größe nicht (nur bei Containern), deshalb
+gibt es bei VMs nur die Disk-Größe.
 
 **Backups**
 - Einrichten über *Konfigurieren → Backup einrichten*: Speicher, Wochentage, Uhrzeit,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 
 DOMAIN = "proxmox_pve"
 
@@ -24,6 +25,7 @@ DEFAULT_SSH_USERNAME = "root"
 DEFAULT_KEY_FILE = "/config/.ssh/id_ed25519"
 DEFAULT_SCAN_INTERVAL = 5  # Minuten
 FAST_SCAN_INTERVAL = 30  # Sekunden, solange Backup oder Update läuft
+DISK_SCAN_INTERVAL = timedelta(minutes=30)  # SMART seltener abfragen
 
 # Backup-Job, den Home Assistant verwaltet
 BACKUP_JOB_ID = "homeassistant"
