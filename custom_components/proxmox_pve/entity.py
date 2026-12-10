@@ -1,10 +1,11 @@
 """Basisklassen für Entitäten.
 
 Geräte je Config-Entry:
-- Node: <node>            (Updates, Neustart, Backups)
-- VM: <name> / CT: <name> (CPU, RAM, Disk)
-- Storage: <name>         (Belegung, SMART)
-- Disk: <modell>          (Datenträger, die keinem Storage zugeordnet sind)
+- 1. Node: <node>              (Updates, Neustart, Backups)
+- 2. VM <id> <name> / 2. CT … (CPU, RAM, Disk)
+- 3. Storage <name>           (Belegung, SMART)
+- 4. Disk <modell>            (Datenträger, die keinem Storage zugeordnet sind)
+Die Nummern sorgen für die Reihenfolge in der Geräteliste.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ class ProxmoxEntity(CoordinatorEntity[ProxmoxCoordinator]):
         data = coordinator.data
         self._attr_device_info = DeviceInfo(
             identifiers={node_device_id(coordinator)},
-            name=f"Node: {coordinator.node}",
+            name=f"1. Node: {coordinator.node}",
             manufacturer=MANUFACTURER,
             model="Proxmox VE",
             sw_version=data.pve_version if data else None,
@@ -57,7 +58,7 @@ class ProxmoxStorageEntity(CoordinatorEntity[ProxmoxCoordinator]):
         info = coordinator.data.storages.get(storage)
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, f"{entry_id}_storage_{storage}")},
-            name=f"Storage: {storage}",
+            name=f"3. Storage {storage}",
             manufacturer=MANUFACTURER,
             model=f"Storage ({info.type})" if info else "Storage",
             via_device=node_device_id(coordinator),
@@ -122,7 +123,7 @@ class ProxmoxDiskEntity(CoordinatorEntity[ProxmoxCoordinator]):
         self._attr_unique_id = f"{entry_id}_disk_{ident}_{key}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, f"{entry_id}_disk_{ident}")},
-            name=f"Disk: {disk.model or disk.name}",
+            name=f"4. Disk {disk.model or disk.name}",
             manufacturer=disk.vendor or None,
             model=disk.model or None,
             serial_number=disk.serial or None,

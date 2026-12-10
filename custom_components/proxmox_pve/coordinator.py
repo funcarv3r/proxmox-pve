@@ -134,7 +134,7 @@ class GuestInfo:
 
     @property
     def label(self) -> str:
-        return f"{'CT' if self.is_container else 'VM'}: {self.name}"
+        return f"2. {'CT' if self.is_container else 'VM'} {self.vmid} {self.name}"
 
     @property
     def running(self) -> bool:
@@ -555,9 +555,10 @@ class ProxmoxCoordinator(DataUpdateCoordinator[ProxmoxData]):
             "storage": job.storage,
             "mode": job.mode,
             "compress": "zstd",
-            "prune-backups": format_retention(job.retention),
             "notes-template": "{{guestname}}",
         }
+        if job.retention:
+            params["prune-backups"] = format_retention(job.retention)
         if job.all_guests:
             params["all"] = 1
         else:
@@ -587,6 +588,7 @@ class ProxmoxCoordinator(DataUpdateCoordinator[ProxmoxData]):
     async def async_save_backup_job(
         self,
         *,
+        job: BackupJob | None,
         storage: str,
         schedule: BackupSchedule,
         vmids: list[int],
@@ -594,39 +596,59 @@ class ProxmoxCoordinator(DataUpdateCoordinator[ProxmoxData]):
         retention: dict[str, int],
         enabled: bool,
     ) -> None:
-        """Backup-Job anlegen oder ändern. Wirft ProxmoxError bei Fehlern."""
+        """Backup-Job anlegen (job=None) oder ändern. Wirft ProxmoxError bei Fehlern.
+
+        Aufbewahrung: alle Werte 0 = Einstellung des Speichers verwenden.
+        """
         params: dict[str, Any] = {
             "schedule": schedule.to_calendar_event(),
             "storage": storage,
             "mode": mode,
-            "compress": "zstd",
             "enabled": enabled,
-            "node": self.node,
-            "prune-backups": format_retention(retention),
-            "notes-template": "{{guestname}}",
-            "comment": BACKUP_JOB_COMMENT,
         }
-        existing = self.data.managed_job if self.data else None
+        use_retention = any(int(v or 0) > 0 for v in retention.values())
+        delete: list[str] = []
+        if use_retention:
+            params["prune-backups"] = format_retention(retention)
+        elif job is not None and job.raw.get("prune-backups"):
+            delete.append("prune-backups")
 
-        if existing is not None:
+        if job is not None:
             if vmids:
                 params["all"] = 0
                 params["vmid"] = ",".join(str(v) for v in vmids)
             else:
                 params["all"] = 1
-                if existing.vmids:
-                    params["delete"] = "vmid"
-            await self.api.put(f"/cluster/backup/{existing.id}", **params)
+                if job.vmids:
+                    delete.append("vmid")
+            if delete:
+                params["delete"] = ",".join(delete)
+            await self.api.put(f"/cluster/backup/{job.id}", **params)
+            await self.async_refresh()
+            return
+
+        # Neuer Job
+        params.update(
+            {"compress": "zstd", "node": self.node, "notes-template": "{{guestname}}"}
+        )
+        if vmids:
+            params["vmid"] = ",".join(str(v) for v in vmids)
         else:
-            if vmids:
-                params["vmid"] = ",".join(str(v) for v in vmids)
-            else:
-                params["all"] = 1
+            params["all"] = 1
+        if self.data is None or self.data.managed_job is None:
+            # Erster Job wird der von HA verwaltete (Schalter / „Backup jetzt“)
+            params["comment"] = BACKUP_JOB_COMMENT
             try:
                 await self.api.post("/cluster/backup", id=BACKUP_JOB_ID, **params)
             except ProxmoxError as err:
                 if "id" not in str(err):
                     raise
-                # Ältere PVE-Versionen kennen den Parameter id nicht
                 await self.api.post("/cluster/backup", **params)
+        else:
+            params["comment"] = "Angelegt über Home Assistant"
+            await self.api.post("/cluster/backup", **params)
+        await self.async_refresh()
+
+    async def async_delete_backup_job(self, job: BackupJob) -> None:
+        await self.api.delete(f"/cluster/backup/{job.id}")
         await self.async_refresh()

@@ -18,10 +18,13 @@ gestartet, wenn du den jeweiligen Knopf drückst.
 
 | Gerät | Inhalt |
 |---|---|
-| `Node: <name>` | Updates, Kernel, Neustart, Backups |
-| `VM: <name>` / `CT: <name>` | Status, CPU-Auslastung, RAM, Disk-Größe (bei CTs auch Belegung), Startzeit |
-| `Storage: <name>` | Belegt, Frei, Gesamt, Belegung in %, SMART-Status, Temperatur, Verschleiß |
-| `Disk: <modell>` | Datenträger, die keinem Storage zugeordnet sind (z. B. USB-Platte), mit SMART |
+| `1. Node: <name>` | Updates, Kernel, Neustart, Backups |
+| `2. VM <ID> <name>` / `2. CT <ID> <name>` | Status, CPU-Auslastung, RAM, Disk-Größe (bei CTs auch Belegung), Startzeit |
+| `3. Storage <name>` | Belegt, Frei, Gesamt, Belegung in %, SMART-Status, Temperatur, Verschleiß |
+| `4. Disk <modell>` | Datenträger, die keinem Storage zugeordnet sind (z. B. USB-Platte), mit SMART |
+
+Der Eintrag selbst heißt `Proxmox PVE: <node>`. Die Nummern sorgen dafür, dass Home
+Assistant die Geräte in dieser Reihenfolge anzeigt.
 
 Neue VMs, Container, Storages und Datenträger erscheinen automatisch.
 
@@ -35,14 +38,15 @@ Bei VMs meldet Proxmox die belegte Disk-Größe nicht (nur bei Containern), desh
 gibt es bei VMs nur die Disk-Größe.
 
 **Backups**
-- Einrichten über *Konfigurieren → Backup einrichten*: Speicher, Wochentage, Uhrzeit,
-  VMs/Container, Modus und Aufbewahrung
+- *Konfigurieren → Backup-Jobs bearbeiten*: alle Backup-Jobs aus Proxmox auswählen und
+  ändern (Speicher, Wochentage, Uhrzeit, VMs/Container, Modus, Aufbewahrung, aktiv),
+  neue Jobs anlegen oder Jobs löschen. Aufbewahrung überall 0 = Einstellung des Speichers.
 - Die Integration legt dafür in Proxmox einen normalen Backup-Job mit der ID
   `homeassistant` an. Du siehst ihn auch unter *Rechenzentrum → Backup*, und er läuft
   auch, wenn Home Assistant aus ist.
 - Sensoren: Zeitplan, nächstes Backup, letztes Backup, Ergebnis, Anzahl Backups auf dem Speicher
 - Schalter „Backup aktiv“, Knopf „Backup jetzt starten“
-- Bestehende Backup-Jobs werden im Sensor „Backup-Jobs“ angezeigt, aber nicht verändert.
+- Alle Backup-Jobs stehen zusätzlich im Sensor „Backup-Jobs“.
 
 ## Installation über HACS
 

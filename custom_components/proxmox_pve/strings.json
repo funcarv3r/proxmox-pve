@@ -81,14 +81,21 @@
       "init": {
         "title": "Proxmox PVE",
         "menu_options": {
-          "backup": "Configure backup",
+          "backup": "Edit backup jobs",
           "ssh": "Update installation (SSH)",
           "general": "General"
         }
       },
       "backup": {
-        "title": "Configure backup",
-        "description": "Creates or changes the backup job 'homeassistant' in Proxmox. Leave guests empty to back up all VMs and containers. Retention: 0 = rule not used; all 0 keeps every backup.{error}",
+        "title": "Backup jobs",
+        "description": "All backup jobs from Proxmox. Pick one to edit or create a new one.",
+        "data": {
+          "job": "Backup job"
+        }
+      },
+      "backup_edit": {
+        "title": "Edit backup job",
+        "description": "{job}: leave guests empty to back up all VMs and containers. Retention: 0 = rule not used; all 0 uses the storage's setting.{note}{error}",
         "data": {
           "enabled": "Backup enabled",
           "storage": "Storage",
@@ -100,7 +107,8 @@
           "keep_daily": "Daily backups to keep",
           "keep_weekly": "Weekly backups to keep",
           "keep_monthly": "Monthly backups to keep",
-          "keep_yearly": "Yearly backups to keep"
+          "keep_yearly": "Yearly backups to keep",
+          "delete_job": "Delete this backup job"
         }
       },
       "ssh": {

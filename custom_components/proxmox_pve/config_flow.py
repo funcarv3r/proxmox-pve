@@ -42,7 +42,7 @@ from .api import (
     ProxmoxPermissionError,
     ProxmoxTfaRequired,
 )
-from .backup import BackupSchedule
+from .backup import BackupJob, BackupSchedule
 from .const import (
     BACKUP_MODES,
     CONF_KEY_FILE,
@@ -278,7 +278,7 @@ class ProxmoxConfigFlow(ConfigFlow, domain=DOMAIN):
             return self._auto_form(defaults, errors)
 
         self._password = None
-        return self.async_create_entry(title=f"PVE: {data[CONF_NODE]}", data=data)
+        return self.async_create_entry(title=f"Proxmox PVE: {data[CONF_NODE]}", data=data)
 
     # ------------------------------------------------------ manuell (API-Token)
 
@@ -346,7 +346,7 @@ class ProxmoxConfigFlow(ConfigFlow, domain=DOMAIN):
             )
             if not errors:
                 return self.async_create_entry(
-                    title=f"PVE: {self._data[CONF_NODE]}", data=data
+                    title=f"Proxmox PVE: {self._data[CONF_NODE]}", data=data
                 )
         return self.async_show_form(
             step_id="ssh",
@@ -401,6 +401,9 @@ FIELD_TIME = "time"
 FIELD_GUESTS = "guests"
 FIELD_MODE = "mode"
 FIELD_ENABLED = "enabled"
+FIELD_JOB = "job"
+FIELD_DELETE = "delete_job"
+NEW_JOB = "__new__"
 
 
 def _retention_field(key: str) -> str:
@@ -417,28 +420,89 @@ class ProxmoxOptionsFlow(OptionsFlow):
 
     # ---------------------------------------------------------------- Backup
 
+    _job: BackupJob | None = None
+
+    def _coordinator(self):
+        coordinator = getattr(self.config_entry, "runtime_data", None)
+        if coordinator is None or coordinator.data is None:
+            return None
+        return coordinator
+
     async def async_step_backup(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        coordinator = getattr(self.config_entry, "runtime_data", None)
-        if coordinator is None or coordinator.data is None:
+        """Backup-Job auswählen (oder neuen anlegen)."""
+        coordinator = self._coordinator()
+        if coordinator is None:
+            return self.async_abort(reason="not_loaded")
+        data = coordinator.data
+        if not data.backup_storages:
+            return self.async_abort(reason="no_backup_storage")
+
+        jobs = {j.id: j for j in data.backup_jobs}
+        if user_input is not None or not jobs:
+            choice = (user_input or {}).get(FIELD_JOB, NEW_JOB)
+            self._job = jobs.get(choice)
+            return await self.async_step_backup_edit()
+
+        options = [SelectOptionDict(value=NEW_JOB, label="➕ Neuen Backup-Job anlegen")]
+        for job in data.backup_jobs:
+            when = job.schedule.describe() if job.schedule else job.schedule_raw
+            state = "" if job.enabled else ", inaktiv"
+            ha = " · Home Assistant" if job is data.managed_job else ""
+            options.append(
+                SelectOptionDict(
+                    value=job.id,
+                    label=f"{when} → {job.storage} ({job.guests_text(data.guests)}{state}){ha}",
+                )
+            )
+        default = data.managed_job.id if data.managed_job else options[1]["value"]
+        return self.async_show_form(
+            step_id="backup",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(FIELD_JOB, default=default): SelectSelector(
+                        SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST)
+                    )
+                }
+            ),
+        )
+
+    async def async_step_backup_edit(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Backup-Job bearbeiten, anlegen oder löschen."""
+        coordinator = self._coordinator()
+        if coordinator is None:
             return self.async_abort(reason="not_loaded")
         data = coordinator.data
         storages = data.backup_storages
-        if not storages:
-            return self.async_abort(reason="no_backup_storage")
+        job = self._job
 
         errors: dict[str, str] = {}
-        placeholders = {"error": ""}
+        placeholders = {"error": "", "job": "", "note": ""}
+        if job is None:
+            placeholders["job"] = "Neuer Backup-Job"
+        else:
+            placeholders["job"] = f"Backup-Job „{job.id}“"
+            if job.schedule is None:
+                placeholders["note"] = (
+                    f"\n\n⚠️ Der bisherige Zeitplan „{job.schedule_raw}“ lässt sich hier nicht "
+                    "darstellen und wird beim Speichern ersetzt."
+                )
 
         if user_input is not None:
             weekdays = user_input.get(FIELD_WEEKDAYS) or []
-            if not weekdays:
-                errors[FIELD_WEEKDAYS] = "no_weekday"
-            else:
-                hh, mm, *_ = (int(x) for x in user_input[FIELD_TIME].split(":"))
-                try:
+            try:
+                if job is not None and user_input.get(FIELD_DELETE):
+                    await coordinator.async_delete_backup_job(job)
+                    return self.async_create_entry(data=dict(self.config_entry.options))
+                if not weekdays:
+                    errors[FIELD_WEEKDAYS] = "no_weekday"
+                else:
+                    hh, mm, *_ = (int(x) for x in user_input[FIELD_TIME].split(":"))
                     await coordinator.async_save_backup_job(
+                        job=job,
                         storage=user_input[FIELD_STORAGE],
                         schedule=BackupSchedule(weekdays, time(hh, mm)),
                         vmids=[int(v) for v in user_input.get(FIELD_GUESTS) or []],
@@ -449,14 +513,12 @@ class ProxmoxOptionsFlow(OptionsFlow):
                         },
                         enabled=user_input[FIELD_ENABLED],
                     )
-                except ProxmoxError as err:
-                    errors["base"] = "api_error"
-                    placeholders["error"] = f"\n\n**Fehler:** {err}"
-                else:
                     return self.async_create_entry(data=dict(self.config_entry.options))
+            except ProxmoxError as err:
+                errors["base"] = "api_error"
+                placeholders["error"] = f"\n\n**Fehler:** {err}"
 
-        # Vorbelegung: aktueller Job aus PVE oder sinnvolle Standardwerte
-        job = data.managed_job
+        # Vorbelegung: bestehender Job aus PVE oder sinnvolle Standardwerte
         if user_input is not None:
             defaults = user_input
         elif job is not None:
@@ -496,6 +558,8 @@ class ProxmoxOptionsFlow(OptionsFlow):
             )
             for s in storages
         ]
+        if job is not None and job.storage and job.storage not in {s.name for s in storages}:
+            storage_options.append(SelectOptionDict(value=job.storage, label=job.storage))
         guest_options = [
             SelectOptionDict(value=str(vmid), label=f"{vmid} – {name}")
             for vmid, name in sorted(data.guests.items())
@@ -534,9 +598,11 @@ class ProxmoxOptionsFlow(OptionsFlow):
         for key in RETENTION_KEYS:
             field = _retention_field(key)
             schema_dict[vol.Required(field, default=defaults.get(field, 0))] = number
+        if job is not None:
+            schema_dict[vol.Optional(FIELD_DELETE, default=False)] = BooleanSelector()
 
         return self.async_show_form(
-            step_id="backup",
+            step_id="backup_edit",
             data_schema=vol.Schema(schema_dict),
             errors=errors,
             description_placeholders=placeholders,
